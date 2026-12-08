@@ -10,7 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -408,4 +408,133 @@ fun CcConfirmDialog(
             }
         }
     )
+}
+
+@Composable
+fun CcStreamKickCard(
+    streamKickConfigured: Boolean,
+    isSuperAdmin: Boolean,
+    busy: Boolean,
+    feedback: String?,
+    feedbackIsError: Boolean,
+    onKick: (reason: String, banDj: Boolean, onSuccess: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var reason by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var banDj by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    var showConfirm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    CcGlassCard(
+        modifier = modifier,
+        borderColor = BomColors.CoralError.copy(alpha = 0.42f)
+    ) {
+        Text(
+            text = "STREAM-STEUERUNG",
+            style = MaterialTheme.typography.labelSmall,
+            color = BomColors.CoralError,
+            letterSpacing = 1.4.sp
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Aktuellen Moderator kicken",
+            style = MaterialTheme.typography.titleLarge,
+            color = BomColors.TextPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Trennt den aktuell verbundenen Moderator sofort vom Livestream, damit der AutoDJ oder der nächste Moderator übernehmen kann.",
+            style = MaterialTheme.typography.bodySmall,
+            color = BomColors.TextSecondary
+        )
+
+        if (!feedback.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            CcNoticeBanner(text = feedback, isError = feedbackIsError)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (streamKickConfigured) {
+            CcTextField(
+                value = reason,
+                onValueChange = { if (it.length <= 200) reason = it },
+                label = "Optionaler Grund",
+                placeholder = "z. B. Schichtwechsel / Übergabe",
+                enabled = !busy
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = !busy) { banDj = !banDj }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Checkbox(
+                    checked = banDj,
+                    onCheckedChange = { if (!busy) banDj = it },
+                    enabled = !busy,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = BomColors.CoralError,
+                        uncheckedColor = BomColors.TextSecondary,
+                        checkmarkColor = BomColors.TextPrimary
+                    )
+                )
+                Text(
+                    text = "Moderator zusätzlich in dj.beatz-of-melody.de dauerhaft sperren (bis ein Admin ihn wieder aktiviert)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BomColors.TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val buttonLabel = when {
+                busy && banDj -> "Wird gekickt & gesperrt …"
+                busy -> "Moderator wird getrennt …"
+                banDj -> "⚡ Kicken & Sperren"
+                else -> "⚡ Moderator kicken"
+            }
+
+            CcDangerButton(
+                text = buttonLabel,
+                enabled = !busy,
+                onClick = { showConfirm = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(
+                text = if (isSuperAdmin) {
+                    "Die Stream-Anbindung ist noch nicht eingerichtet. Bitte richte sie im Web Control Center unter Einstellungen → Stream-Steuerung ein."
+                } else {
+                    "Die Stream-Anbindung ist noch nicht eingerichtet. Bitte wende dich an den Super-Administrator."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = BomColors.TextMuted
+            )
+        }
+    }
+
+    if (showConfirm) {
+        CcConfirmDialog(
+            title = if (banDj) "Moderator kicken & sperren?" else "Moderator vom Stream kicken?",
+            text = if (banDj) {
+                "Möchtest du den aktuell verbundenen Moderator wirklich sofort vom Livestream kicken UND in dj.beatz-of-melody.de dauerhaft sperren?"
+            } else {
+                "Möchtest du den aktuell verbundenen Moderator wirklich sofort vom Livestream kicken (ohne dauerhafte Sperre)?"
+            },
+            confirmLabel = if (banDj) "Kicken & Sperren" else "Moderator kicken",
+            isDestructive = true,
+            onConfirm = {
+                showConfirm = false
+                onKick(reason, banDj) { reason = "" }
+            },
+            onDismiss = { showConfirm = false }
+        )
+    }
 }

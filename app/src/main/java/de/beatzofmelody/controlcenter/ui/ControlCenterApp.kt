@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,13 @@ fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uriHandler = LocalUriHandler.current
+
+    val openWebmail: () -> Unit = {
+        val url = state.webmailUrl.ifBlank { "https://mail.beatz-of-melody.de/" }
+        runCatching { uriHandler.openUri(url) }
+            .onFailure { vm.notifyMessage("Team-Webmail konnte nicht geöffnet werden.", isError = true) }
+    }
 
     LaunchedEffect(state.feedback?.id) {
         val fb = state.feedback ?: return@LaunchedEffect
@@ -82,6 +91,10 @@ fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
                 onSelect = { dest ->
                     vm.navigateTo(dest)
                     scope.launch { drawerState.close() }
+                },
+                onOpenWebmail = {
+                    scope.launch { drawerState.close() }
+                    openWebmail()
                 },
                 onLogout = {
                     scope.launch { drawerState.close() }
@@ -217,7 +230,12 @@ fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
                         CcDestination.DASHBOARD -> DashboardScreen(
                             state = state,
                             onNavigate = { vm.navigateTo(it) },
-                            onRefreshListeners = { vm.loadListenerCount() }
+                            onRefreshListeners = { vm.loadListenerCount() },
+                            onRefreshPlaylistStats = { vm.loadPlaylistStats() },
+                            onKickModerator = { reason, banDj, onSuccess ->
+                                vm.kickStreamModerator(reason, banDj, onSuccess)
+                            },
+                            onOpenWebmail = openWebmail
                         )
                         CcDestination.SCHEDULE -> ScheduleScreen(
                             state = state,
@@ -233,7 +251,10 @@ fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
                             onToggleOwnMusicRequests = { showId, en -> vm.toggleStudioMusicRequests(showId, en) },
                             onAcceptMusicRequest = { vm.acceptMusicRequest(it) },
                             onDeleteMusicRequest = { vm.deleteMusicRequest(it) },
-                            onModerateChat = { chatId, action -> vm.moderateListenerChat(chatId, action) }
+                            onModerateChat = { chatId, action -> vm.moderateListenerChat(chatId, action) },
+                            onKickModerator = { reason, banDj, onSuccess ->
+                                vm.kickStreamModerator(reason, banDj, onSuccess)
+                            }
                         )
                         CcDestination.TEAM -> TeamScreen(
                             state = state,
@@ -301,6 +322,7 @@ private fun ControlCenterDrawerContent(
     state: ControlCenterUiState,
     destinations: List<CcDestination>,
     onSelect: (CcDestination) -> Unit,
+    onOpenWebmail: () -> Unit,
     onLogout: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -371,6 +393,15 @@ private fun ControlCenterDrawerContent(
                         destination = dest,
                         selected = state.currentDestination == dest,
                         onClick = { onSelect(dest) }
+                    )
+                }
+                if (state.hasPermission("mail.webmail.access")) {
+                    DrawerNavItem(
+                        label = "Team-Webmail",
+                        icon = Icons.Default.Email,
+                        selected = false,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = onOpenWebmail
                     )
                 }
 
@@ -473,6 +504,7 @@ private fun DrawerNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    trailingIcon: ImageVector? = null,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(12.dp)
@@ -502,8 +534,17 @@ private fun DrawerNavItem(
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
-            color = if (selected) BomColors.TextPrimary else BomColors.TextSecondary
+            color = if (selected) BomColors.TextPrimary else BomColors.TextSecondary,
+            modifier = Modifier.weight(1f)
         )
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = BomColors.TextMuted,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 

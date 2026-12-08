@@ -29,6 +29,7 @@ data class AuthResponse(
     val user: AuthUser? = null,
     val permissions: List<String> = emptyList(),
     @SerialName("is_super_admin") val isSuperAdmin: Boolean = false,
+    @SerialName("webmail_url") val webmailUrl: String? = null,
     @SerialName("csrf_token") val csrfToken: String = "",
     val message: String? = null
 )
@@ -54,6 +55,8 @@ data class DashboardResponse(
     @SerialName("is_super_admin") val isSuperAdmin: Boolean = false,
     @SerialName("has_control_center_module") val hasControlCenterModule: Boolean = true,
     @SerialName("application_stats") val applicationStats: ApplicationStats? = null,
+    @SerialName("stream_kick_configured") val streamKickConfigured: Boolean = false,
+    @SerialName("webmail_url") val webmailUrl: String? = null,
     @SerialName("csrf_token") val csrfToken: String = ""
 )
 
@@ -61,6 +64,35 @@ data class DashboardResponse(
 data class ListenerCountResponse(
     val available: Boolean = false,
     val listeners: Int = 0,
+    val message: String = ""
+)
+
+@Serializable
+data class PlaylistFolderStat(
+    val name: String = "",
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("total_seconds") val totalSeconds: Int = 0,
+    val formatted: String = ""
+)
+
+@Serializable
+data class PlaylistStatsResponse(
+    val available: Boolean = false,
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("total_seconds") val totalSeconds: Int = 0,
+    val formatted: String = "",
+    val folders: List<PlaylistFolderStat> = emptyList(),
+    @SerialName("updated_at") val updatedAt: String = "",
+    val message: String = ""
+)
+
+@Serializable
+data class StreamKickResponse(
+    val ok: Boolean = false,
+    val kicked: Boolean = false,
+    val banned: Boolean = false,
+    @SerialName("dj_username") val djUsername: String = "",
+    @SerialName("dj_display_name") val djDisplayName: String = "",
     val message: String = ""
 )
 
@@ -152,6 +184,8 @@ data class StudioResponse(
     @SerialName("can_manage_all_requests") val canManageAllRequests: Boolean = false,
     @SerialName("can_see_own_requests") val canSeeOwnRequests: Boolean = false,
     @SerialName("can_manage_listener_chat") val canManageListenerChat: Boolean = false,
+    @SerialName("can_kick_stream") val canKickStream: Boolean = false,
+    @SerialName("stream_kick_configured") val streamKickConfigured: Boolean = false,
     @SerialName("music_requests_error") val musicRequestsError: String? = null,
     @SerialName("music_requests") val musicRequests: List<StudioMusicRequest> = emptyList(),
     @SerialName("listener_chat_error") val listenerChatError: String? = null,

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -102,7 +103,7 @@ class ControlCenterApiClient(
         }
     }
 
-    // --- Dashboard & Listener Count ---
+    // --- Dashboard, Listener Count, Playlist Stats & Stream Kick ---
 
     suspend fun fetchDashboard(): DashboardResponse {
         val resp: DashboardResponse = getJson("/admin/api/dashboard")
@@ -128,6 +129,77 @@ class ControlCenterApiClient(
                 ListenerCountResponse(available = false, listeners = 0, message = "Hörerzahl gerade nicht verfügbar")
             }
         }
+    }
+
+    suspend fun fetchPlaylistStats(): PlaylistStatsResponse = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("$baseUrl/admin/playlist-stats")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (response.code == 401) {
+                onSessionExpired()
+                throw ApiException(401, "not_authenticated", "Sitzung abgelaufen.")
+            }
+            try {
+                json.decodeFromString<PlaylistStatsResponse>(raw)
+            } catch (_: Throwable) {
+                PlaylistStatsResponse(available = false, message = "Playlist-Dauer gerade nicht verfügbar")
+            }
+        }
+    }
+
+    suspend fun kickStreamModerator(reason: String, banDj: Boolean): StreamKickResponse = withContext(Dispatchers.IO) {
+        if (csrfToken.isBlank()) {
+            runCatching { fetchAuth() }
+        }
+
+        fun executeKick(): Pair<Int, String> {
+            val form = FormBody.Builder()
+                .add("csrf", csrfToken)
+                .add("reason", reason.trim().take(200))
+                .add("ban_dj", if (banDj) "1" else "0")
+                .add("response_mode", "json")
+                .build()
+            val request = Request.Builder()
+                .url("$baseUrl/admin/stream-kick")
+                .header("Accept", "application/json")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("X-CSRF-Token", csrfToken)
+                .post(form)
+                .build()
+            return httpClient.newCall(request).execute().use { response ->
+                response.code to (response.body?.string().orEmpty())
+            }
+        }
+
+        var (code, raw) = executeKick()
+        if (code == 419) {
+            val err = runCatching { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
+            val refreshed = err?.csrfToken
+            if (!refreshed.isNullOrBlank()) {
+                csrfToken = refreshed
+            } else {
+                runCatching { fetchAuth() }
+            }
+            val retry = executeKick()
+            code = retry.first
+            raw = retry.second
+        }
+
+        if (code == 401) {
+            onSessionExpired()
+            throw ApiException(401, "not_authenticated", "Sitzung abgelaufen. Bitte erneut anmelden.")
+        }
+
+        val parsed = runCatching { json.decodeFromString<StreamKickResponse>(raw) }.getOrNull()
+        if (code in 200..299 && parsed != null && parsed.ok) {
+            return@withContext parsed
+        }
+        val msg = parsed?.message?.takeIf { it.isNotBlank() } ?: parseApiError(code, raw).message
+        throw ApiException(code, "stream_kick_failed", msg)
     }
 
     // --- Schedule ---

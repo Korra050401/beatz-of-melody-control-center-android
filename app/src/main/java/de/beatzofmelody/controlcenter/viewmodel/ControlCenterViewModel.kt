@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,6 +45,7 @@ data class ControlCenterUiState(
     val user: AuthUser? = null,
     val permissions: Set<String> = emptySet(),
     val isSuperAdmin: Boolean = false,
+    val webmailUrl: String = "https://mail.beatz-of-melody.de/",
     val loginBusy: Boolean = false,
     val loginError: String? = null,
     val loginNotice: String? = null,
@@ -53,7 +55,7 @@ data class ControlCenterUiState(
     val feedback: SnackbarFeedback? = null,
     val actionBusy: Boolean = false,
 
-    // Dashboard + Listener Count
+    // Dashboard + Listener Count + Playlist Stats + Stream Kick
     val dashboardLoading: Boolean = false,
     val dashboardError: String? = null,
     val hasControlCenterModule: Boolean = true,
@@ -61,6 +63,15 @@ data class ControlCenterUiState(
     val listenerCountAvailable: Boolean? = null,
     val listenerCount: Int = 0,
     val listenerCountUpdated: String = "Wird geladen …",
+    val playlistStatsAvailable: Boolean? = null,
+    val playlistStatsDuration: String = "Wird geladen …",
+    val playlistStatsTrackCount: Int = 0,
+    val playlistStatsFolders: List<PlaylistFolderStat> = emptyList(),
+    val playlistStatsMeta: String = "Wird aktualisiert …",
+    val streamKickConfigured: Boolean = false,
+    val streamKickBusy: Boolean = false,
+    val streamKickFeedback: String? = null,
+    val streamKickFeedbackIsError: Boolean = false,
 
     // Schedule
     val scheduleLoading: Boolean = false,
@@ -144,6 +155,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
 
     private var pollingJob: Job? = null
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.GERMANY)
+    private val numberFmt = NumberFormat.getIntegerInstance(Locale.GERMANY)
 
     init {
         checkSession()
@@ -232,6 +244,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                     user = auth.user,
                     permissions = auth.permissions.toSet(),
                     isSuperAdmin = auth.isSuperAdmin || auth.user.isSuperAdmin,
+                    webmailUrl = auth.webmailUrl?.takeIf { url -> url.isNotBlank() } ?: it.webmailUrl,
                     loginError = null,
                     loginNotice = null,
                     currentDestination = CcDestination.DASHBOARD
@@ -267,6 +280,9 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             CcDestination.DASHBOARD -> {
                 loadDashboard()
                 loadListenerCount()
+                if (_uiState.value.hasPermission("stream.playlist_stats")) {
+                    loadPlaylistStats()
+                }
             }
             CcDestination.SCHEDULE -> loadSchedule()
             CcDestination.STUDIO -> loadStudio()
@@ -285,10 +301,16 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
         pollingJob?.cancel()
         if (destination == CcDestination.DASHBOARD) {
             pollingJob = viewModelScope.launch {
+                var tick = 0
                 while (isActive) {
                     delay(15_000L)
-                    if (_uiState.value.authenticated && _uiState.value.currentDestination == CcDestination.DASHBOARD) {
+                    tick++
+                    val cur = _uiState.value
+                    if (cur.authenticated && cur.currentDestination == CcDestination.DASHBOARD) {
                         loadListenerCount()
+                        if (tick % 4 == 0 && cur.hasPermission("stream.playlist_stats")) {
+                            loadPlaylistStats()
+                        }
                     }
                 }
             }
@@ -311,6 +333,7 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
             _uiState.update { it.copy(dashboardLoading = true, dashboardError = null) }
             try {
                 val resp = api.fetchDashboard()
+                val shouldLoadPlaylist = _uiState.value.playlistStatsAvailable == null
                 _uiState.update {
                     it.copy(
                         dashboardLoading = false,
@@ -318,8 +341,13 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                         permissions = if (resp.permissions.isNotEmpty()) resp.permissions.toSet() else it.permissions,
                         isSuperAdmin = resp.isSuperAdmin,
                         hasControlCenterModule = resp.hasControlCenterModule,
-                        applicationStats = resp.applicationStats
+                        applicationStats = resp.applicationStats,
+                        streamKickConfigured = resp.streamKickConfigured,
+                        webmailUrl = resp.webmailUrl?.takeIf { url -> url.isNotBlank() } ?: it.webmailUrl
                     )
+                }
+                if (shouldLoadPlaylist && _uiState.value.hasPermission("stream.playlist_stats")) {
+                    loadPlaylistStats()
                 }
             } catch (e: Throwable) {
                 _uiState.update { it.copy(dashboardLoading = false, dashboardError = e.message) }
@@ -354,6 +382,84 @@ class ControlCenterViewModel(application: Application) : AndroidViewModel(applic
                         listenerCountUpdated = "Hörerzahl gerade nicht verfügbar"
                     )
                 }
+            }
+        }
+    }
+
+    fun loadPlaylistStats() {
+        viewModelScope.launch {
+            try {
+                val res = api.fetchPlaylistStats()
+                if (res.available && res.formatted.isNotBlank()) {
+                    val trackLabel = "${numberFmt.format(res.trackCount)} Titel"
+                    val meta = if (res.folders.isNotEmpty()) {
+                        "$trackLabel · ${numberFmt.format(res.folders.size)} Ordner"
+                    } else {
+                        trackLabel
+                    }
+                    _uiState.update {
+                        it.copy(
+                            playlistStatsAvailable = true,
+                            playlistStatsDuration = res.formatted,
+                            playlistStatsTrackCount = res.trackCount,
+                            playlistStatsFolders = res.folders,
+                            playlistStatsMeta = meta
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            playlistStatsAvailable = false,
+                            playlistStatsDuration = "–",
+                            playlistStatsFolders = emptyList(),
+                            playlistStatsMeta = res.message.ifBlank { "Playlist-Dauer gerade nicht verfügbar" }
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        playlistStatsAvailable = false,
+                        playlistStatsDuration = "–",
+                        playlistStatsFolders = emptyList(),
+                        playlistStatsMeta = "Playlist-Dauer gerade nicht verfügbar"
+                    )
+                }
+            }
+        }
+    }
+
+    fun kickStreamModerator(reason: String, banDj: Boolean, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    streamKickBusy = true,
+                    streamKickFeedback = null,
+                    streamKickFeedbackIsError = false
+                )
+            }
+            try {
+                val resp = api.kickStreamModerator(reason, banDj)
+                val msg = resp.message.ifBlank { "Moderator wurde getrennt." }
+                _uiState.update {
+                    it.copy(
+                        streamKickBusy = false,
+                        streamKickFeedback = msg,
+                        streamKickFeedbackIsError = false
+                    )
+                }
+                showMessage(msg, isError = false)
+                onSuccess()
+            } catch (e: Throwable) {
+                val msg = e.message ?: "Kick fehlgeschlagen."
+                _uiState.update {
+                    it.copy(
+                        streamKickBusy = false,
+                        streamKickFeedback = msg,
+                        streamKickFeedbackIsError = true
+                    )
+                }
+                showMessage(msg, isError = true)
             }
         }
     }

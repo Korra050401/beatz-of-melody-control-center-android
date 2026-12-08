@@ -1,5 +1,6 @@
 package de.beatzofmelody.controlcenter.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,13 +15,14 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.beatzofmelody.controlcenter.ui.components.*
@@ -34,10 +36,14 @@ import java.util.Locale
 fun DashboardScreen(
     state: ControlCenterUiState,
     onNavigate: (CcDestination) -> Unit,
-    onRefreshListeners: () -> Unit
+    onRefreshListeners: () -> Unit,
+    onRefreshPlaylistStats: () -> Unit,
+    onKickModerator: (reason: String, banDj: Boolean, onSuccess: () -> Unit) -> Unit,
+    onOpenWebmail: () -> Unit
 ) {
-    val numberFmt = NumberFormat.getIntegerInstance(Locale.GERMANY)
+    val numberFmt = remember { NumberFormat.getIntegerInstance(Locale.GERMANY) }
     val scrollState = rememberScrollState()
+    var foldersExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -116,6 +122,119 @@ fun DashboardScreen(
                     Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = listenerAccent)
                 }
             }
+        }
+
+        // Auto-DJ Playlist Stats Card (permission-gated by stream.playlist_stats, 60s auto-refresh)
+        if (state.hasPermission("stream.playlist_stats")) {
+            val playlistAccent = if (state.playlistStatsAvailable == false) BomColors.CoralError else BomColors.ElectricViolet
+            CcGlassCard(borderColor = playlistAccent.copy(alpha = 0.45f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(playlistAccent.copy(alpha = 0.16f))
+                            .border(1.dp, playlistAccent.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.QueueMusic, contentDescription = null, tint = playlistAccent, modifier = Modifier.size(24.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-DJ Playlist", style = MaterialTheme.typography.labelSmall, color = BomColors.TextSecondary)
+                        Text(
+                            text = when (state.playlistStatsAvailable) {
+                                true -> state.playlistStatsDuration
+                                false -> "–"
+                                null -> "Wird geladen …"
+                            },
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = BomColors.TextPrimary
+                        )
+                        Text(state.playlistStatsMeta, style = MaterialTheme.typography.bodySmall, color = BomColors.TextMuted)
+                    }
+                    IconButton(onClick = onRefreshPlaylistStats) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Playlist aktualisieren", tint = playlistAccent)
+                    }
+                }
+
+                if (state.playlistStatsAvailable == true && state.playlistStatsFolders.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = BomColors.Border)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { foldersExpanded = !foldersExpanded }
+                            .padding(top = 10.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (foldersExpanded) "Ordner ausblenden" else "Ordner anzeigen",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BomColors.NeonCyan
+                        )
+                        Icon(
+                            imageVector = if (foldersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = BomColors.NeonCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = foldersExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            state.playlistStatsFolders.forEach { folder ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(BomColors.BackgroundDeep.copy(alpha = 0.55f))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BomColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${numberFmt.format(folder.trackCount)} · ${folder.formatted}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BomColors.TextMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stream-Kick Card (permission-gated by stream.kick)
+        if (state.hasPermission("stream.kick")) {
+            CcStreamKickCard(
+                streamKickConfigured = state.streamKickConfigured,
+                isSuperAdmin = state.isSuperAdmin,
+                busy = state.streamKickBusy,
+                feedback = state.streamKickFeedback,
+                feedbackIsError = state.streamKickFeedbackIsError,
+                onKick = onKickModerator
+            )
         }
 
         if (!state.dashboardError.isNullOrBlank()) {
@@ -199,16 +318,17 @@ fun DashboardScreen(
 
         // Quick Grid ("Dein Arbeitsbereich")
         val quickLinks = buildList {
-            if (state.hasPermission("schedule.view")) add(QuickLink(CcDestination.SCHEDULE, "Sendeplan", "Programm verwalten", Icons.Default.CalendarMonth, BomColors.ElectricViolet))
-            if (state.hasPermission("studio.access")) add(QuickLink(CcDestination.STUDIO, "Studio", "Moderator-Studio öffnen", Icons.Default.Radio, BomColors.NeonCyan))
-            if (state.hasPermission("team.manage")) add(QuickLink(CcDestination.TEAM, "Team", "Mitglieder verwalten", Icons.Default.Stars, BomColors.LiveMint))
-            if (state.hasPermission("applications.manage")) add(QuickLink(CcDestination.APPLICATIONS, "Bewerbungen", "Eingänge bearbeiten", Icons.AutoMirrored.Filled.Assignment, BomColors.MagentaPink))
-            if (state.hasPermission("users.manage")) add(QuickLink(CcDestination.USERS, "Benutzer", "Teamkonten verwalten", Icons.Default.Group, BomColors.InfoBlue))
-            if (state.hasPermission("permissions.manage")) add(QuickLink(CcDestination.PERMISSIONS, "Rechte", "Rollen konfigurieren", Icons.Default.Key, BomColors.ElectricViolet))
-            if (state.hasPermission("settings.manage")) add(QuickLink(CcDestination.SETTINGS, "Einstellungen", "Control Center", Icons.Default.Settings, BomColors.InfoBlue))
-            if (state.hasPermission("database.manage")) add(QuickLink(CcDestination.DATABASE, "Datenbank", "Tabellen & Backups", Icons.Default.Storage, BomColors.NeonCyan))
-            if (state.isSuperAdmin) add(QuickLink(CcDestination.AUDIT_LOG, "Audit-Log", "Sicherheitsprotokoll", Icons.AutoMirrored.Filled.ListAlt, BomColors.MagentaPink))
-            add(QuickLink(CcDestination.PASSWORD, "Passwort", "Konto schützen", Icons.Default.Lock, BomColors.AmberWarn))
+            if (state.hasPermission("schedule.view")) add(QuickLink("Sendeplan", "Programm verwalten", Icons.Default.CalendarMonth, BomColors.ElectricViolet) { onNavigate(CcDestination.SCHEDULE) })
+            if (state.hasPermission("studio.access")) add(QuickLink("Studio", "Moderator-Studio öffnen", Icons.Default.Radio, BomColors.NeonCyan) { onNavigate(CcDestination.STUDIO) })
+            if (state.hasPermission("team.manage")) add(QuickLink("Team", "Mitglieder verwalten", Icons.Default.Stars, BomColors.LiveMint) { onNavigate(CcDestination.TEAM) })
+            if (state.hasPermission("applications.manage")) add(QuickLink("Bewerbungen", "Eingänge bearbeiten", Icons.AutoMirrored.Filled.Assignment, BomColors.MagentaPink) { onNavigate(CcDestination.APPLICATIONS) })
+            if (state.hasPermission("mail.webmail.access")) add(QuickLink("Team-Webmail", "@team.beatz-of-melody.de ↗", Icons.Default.Email, BomColors.InfoBlue, onOpenWebmail))
+            if (state.hasPermission("users.manage")) add(QuickLink("Benutzer", "Teamkonten verwalten", Icons.Default.Group, BomColors.InfoBlue) { onNavigate(CcDestination.USERS) })
+            if (state.hasPermission("permissions.manage")) add(QuickLink("Rechte", "Rollen konfigurieren", Icons.Default.Key, BomColors.ElectricViolet) { onNavigate(CcDestination.PERMISSIONS) })
+            if (state.hasPermission("settings.manage")) add(QuickLink("Einstellungen", "Control Center", Icons.Default.Settings, BomColors.InfoBlue) { onNavigate(CcDestination.SETTINGS) })
+            if (state.hasPermission("database.manage")) add(QuickLink("Datenbank", "Tabellen & Backups", Icons.Default.Storage, BomColors.NeonCyan) { onNavigate(CcDestination.DATABASE) })
+            if (state.isSuperAdmin) add(QuickLink("Audit-Log", "Sicherheitsprotokoll", Icons.AutoMirrored.Filled.ListAlt, BomColors.MagentaPink) { onNavigate(CcDestination.AUDIT_LOG) })
+            add(QuickLink("Passwort", "Konto schützen", Icons.Default.Lock, BomColors.AmberWarn) { onNavigate(CcDestination.PASSWORD) })
         }
 
         CcGlassCard {
@@ -226,7 +346,7 @@ fun DashboardScreen(
                     pair.forEach { link ->
                         QuickLinkTile(
                             link = link,
-                            onClick = { onNavigate(link.destination) },
+                            onClick = link.onClick,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -250,11 +370,11 @@ private data class KpiItem(
 )
 
 private data class QuickLink(
-    val destination: CcDestination,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val accent: Color
+    val accent: Color,
+    val onClick: () -> Unit
 )
 
 @Composable
@@ -283,7 +403,7 @@ private fun QuickLinkTile(
             Icon(link.icon, contentDescription = null, tint = link.accent, modifier = Modifier.size(20.dp))
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(link.title, style = MaterialTheme.typography.titleMedium, color = BomColors.TextPrimary)
-        Text(link.subtitle, style = MaterialTheme.typography.bodySmall, color = BomColors.TextMuted)
+        Text(link.title, style = MaterialTheme.typography.titleMedium, color = BomColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(link.subtitle, style = MaterialTheme.typography.bodySmall, color = BomColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -25,7 +25,8 @@ fun StudioScreen(
     onToggleOwnMusicRequests: (showId: Int, enabled: Boolean) -> Unit,
     onAcceptMusicRequest: (Int) -> Unit,
     onDeleteMusicRequest: (Int) -> Unit,
-    onModerateChat: (chatId: Int, action: String) -> Unit
+    onModerateChat: (chatId: Int, action: String) -> Unit,
+    onKickModerator: (reason: String, banDj: Boolean, onSuccess: () -> Unit) -> Unit
 ) {
     val studio = state.studioData
     var pendingDeleteRequest by remember { mutableStateOf<StudioMusicRequest?>(null) }
@@ -148,6 +149,18 @@ fun StudioScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Live-Status konnte nicht geladen werden.", style = MaterialTheme.typography.bodySmall, color = BomColors.CoralError)
                 }
+            }
+
+            // Stream-Kick Card (exact 1:1 with public/studio/index.php)
+            if (studio.canKickStream || state.hasPermission("stream.kick")) {
+                CcStreamKickCard(
+                    streamKickConfigured = studio.streamKickConfigured || state.streamKickConfigured,
+                    isSuperAdmin = state.isSuperAdmin,
+                    busy = state.streamKickBusy,
+                    feedback = state.streamKickFeedback,
+                    feedbackIsError = state.streamKickFeedbackIsError,
+                    onKick = onKickModerator
+                )
             }
 
             // Music Request Toggle for own current show
