@@ -35,13 +35,26 @@ android {
         applicationId = "de.beatzofmelody.controlcenter"
         minSdk = 33
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.1.3"
+        versionCode = 6
+        versionName = "1.1.4"
 
         buildConfigField("String", "API_BASE_URL", "\"https://beatz-of-melody.de\"")
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+        }
+        create("playstore") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
         }
     }
 

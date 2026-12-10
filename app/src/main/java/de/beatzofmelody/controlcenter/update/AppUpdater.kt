@@ -67,6 +67,7 @@ object AppUpdater {
     private var initialCheckDone = false
 
     suspend fun checkForUpdates(silent: Boolean) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         if (silent && initialCheckDone) return
         initialCheckDone = true
         if (!silent) {

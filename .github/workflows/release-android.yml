@@ -56,12 +56,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+        run: ./gradlew assembleSideloadRelease bundlePlaystoreRelease --no-daemon
 
       - name: Verify APK Signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/sideload/release/app-sideload-release.apk
 
       - name: Clean up temporary keystore
         if: always()
@@ -71,14 +71,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: bom-control-center-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/sideload/release/app-sideload-release.apk
           retention-days: 90
 
       - name: Upload Signed Play Store AAB Artifact
         uses: actions/upload-artifact@v7
         with:
           name: bom-control-center-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
+          path: app/build/outputs/bundle/playstore/release/app-playstore-release.aab
           retention-days: 90
 
       - name: Publish GitHub Release (on tag push)
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          cp app/build/outputs/apk/release/app-release.apk "bom-control-center-${TAG}.apk"
+          cp app/build/outputs/apk/sideload/release/app-sideload-release.apk "bom-control-center-${TAG}.apk"
           gh release create "$TAG" "bom-control-center-${TAG}.apk" \
             --title "Beatz of Melody Control Center ${TAG}" \
             --notes "Signierte Release-APK für das **Beatz of Melody Control Center** (${TAG}). Direkt auf Android installierbar."

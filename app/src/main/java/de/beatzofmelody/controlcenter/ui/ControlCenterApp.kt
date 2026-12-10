@@ -31,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import de.beatzofmelody.controlcenter.ui.components.CcCosmicBackground
 import de.beatzofmelody.controlcenter.ui.components.CcLoadingBox
 import de.beatzofmelody.controlcenter.ui.screens.*
+import de.beatzofmelody.controlcenter.BuildConfig
 import de.beatzofmelody.controlcenter.ui.theme.BomColors
 import de.beatzofmelody.controlcenter.update.AppUpdater
 import de.beatzofmelody.controlcenter.update.UpdateDialog
@@ -443,12 +444,14 @@ private fun ControlCenterDrawerContent(
                         onClick = { onSelect(CcDestination.SETTINGS) }
                     )
                 }
-                DrawerNavItem(
-                    label = "Nach App-Update suchen",
-                    icon = Icons.Default.SystemUpdate,
-                    selected = false,
-                    onClick = onCheckUpdate
-                )
+                if (BuildConfig.ENABLE_SELF_UPDATER) {
+                    DrawerNavItem(
+                        label = "Nach App-Update suchen",
+                        icon = Icons.Default.SystemUpdate,
+                        selected = false,
+                        onClick = onCheckUpdate
+                    )
+                }
             }
 
             HorizontalDivider(color = BomColors.Border)
