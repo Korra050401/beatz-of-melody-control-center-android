@@ -3,8 +3,6 @@ package de.beatzofmelody.controlcenter.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import de.beatzofmelody.controlcenter.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +14,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -41,7 +38,7 @@ data class AppUpdateInfo(
     val releaseNotes: String,
     val apkName: String,
     val apkUrl: String,
-    val apkSizeBytes: Long
+    val releaseUrl: String
 )
 
 sealed interface UpdateUiState {
@@ -49,9 +46,7 @@ sealed interface UpdateUiState {
     data object Checking : UpdateUiState
     data class UpToDate(val currentVersion: String) : UpdateUiState
     data class Available(val info: AppUpdateInfo) : UpdateUiState
-    data class Downloading(val info: AppUpdateInfo, val progress: Float?) : UpdateUiState
-    data class ReadyToInstall(val info: AppUpdateInfo, val apkFile: File, val needsPermission: Boolean) : UpdateUiState
-    data class Error(val message: String, val info: AppUpdateInfo? = null) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
 }
 
 object AppUpdater {
@@ -61,7 +56,7 @@ object AppUpdater {
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -117,7 +112,7 @@ object AppUpdater {
                         releaseNotes = release.body.trim(),
                         apkName = apkAsset.name,
                         apkUrl = apkAsset.downloadUrl,
-                        apkSizeBytes = apkAsset.size
+                        releaseUrl = release.htmlUrl.ifBlank { apkAsset.downloadUrl }
                     )
                 )
             } else if (!silent) {
@@ -132,94 +127,17 @@ object AppUpdater {
         }
     }
 
-    suspend fun downloadAndInstall(context: Context, info: AppUpdateInfo) {
-        _state.value = UpdateUiState.Downloading(info, progress = null)
-
-        val downloadResult = withContext(Dispatchers.IO) {
-            runCatching {
-                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                updatesDir.listFiles()?.forEach { oldFile ->
-                    if (oldFile.isFile && oldFile.name.endsWith(".apk", ignoreCase = true)) {
-                        oldFile.delete()
-                    }
-                }
-                val safeName = info.apkName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                val targetFile = File(updatesDir, safeName)
-
-                val req = Request.Builder()
-                    .url(info.apkUrl)
-                    .header("User-Agent", "BeatzOfMelody-ControlCenter/${BuildConfig.VERSION_NAME}")
-                    .get()
-                    .build()
-
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IllegalStateException("Download fehlgeschlagen (HTTP ${resp.code})")
-                    }
-                    val respBody = resp.body ?: throw IllegalStateException("Leere Download-Antwort")
-                    val totalBytes = respBody.contentLength().takeIf { it > 0 } ?: info.apkSizeBytes
-
-                    respBody.byteStream().use { input ->
-                        targetFile.outputStream().use { output ->
-                            val buffer = ByteArray(16 * 1024)
-                            var downloaded = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                                downloaded += read
-                                if (totalBytes > 0L) {
-                                    _state.value = UpdateUiState.Downloading(
-                                        info = info,
-                                        progress = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                                    )
-                                }
-                            }
-                            output.flush()
-                        }
-                    }
-                }
-                targetFile
-            }
-        }
-
-        downloadResult.onSuccess { file ->
-            launchInstaller(context, info, file)
-        }.onFailure { err ->
-            _state.value = UpdateUiState.Error(
-                message = err.message ?: "Download fehlgeschlagen.",
-                info = info
-            )
-        }
-    }
-
-    fun launchInstaller(context: Context, info: AppUpdateInfo, apkFile: File) {
-        if (!apkFile.exists()) {
-            _state.value = UpdateUiState.Error("Heruntergeladene APK-Datei nicht gefunden.", info)
-            return
-        }
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            _state.value = UpdateUiState.ReadyToInstall(info, apkFile, needsPermission = true)
-            return
-        }
-
-        _state.value = UpdateUiState.ReadyToInstall(info, apkFile, needsPermission = false)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
-
-    fun openInstallPermissionSettings(context: Context) {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}")
-        ).apply {
+    fun openDownloadInBrowser(context: Context, info: AppUpdateInfo) {
+        val targetUrl = info.apkUrl.ifBlank { info.releaseUrl }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        runCatching {
+            context.startActivity(intent)
+            _state.value = UpdateUiState.Idle
+        }.onFailure {
+            _state.value = UpdateUiState.Error("Download-Link konnte nicht im Browser geöffnet werden.")
+        }
     }
 
     fun dismiss(version: String? = null) {
