@@ -32,6 +32,8 @@ import de.beatzofmelody.controlcenter.ui.components.CcCosmicBackground
 import de.beatzofmelody.controlcenter.ui.components.CcLoadingBox
 import de.beatzofmelody.controlcenter.ui.screens.*
 import de.beatzofmelody.controlcenter.ui.theme.BomColors
+import de.beatzofmelody.controlcenter.update.AppUpdater
+import de.beatzofmelody.controlcenter.update.UpdateDialog
 import de.beatzofmelody.controlcenter.viewmodel.CcDestination
 import de.beatzofmelody.controlcenter.viewmodel.ControlCenterUiState
 import de.beatzofmelody.controlcenter.viewmodel.ControlCenterViewModel
@@ -41,6 +43,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        AppUpdater.checkForUpdates(silent = true)
+    }
+    UpdateDialog()
 
     if (state.authChecking) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -95,6 +102,12 @@ fun ControlCenterApp(vm: ControlCenterViewModel = viewModel()) {
                 onOpenWebmail = {
                     scope.launch { drawerState.close() }
                     openWebmail()
+                },
+                onCheckUpdate = {
+                    scope.launch {
+                        drawerState.close()
+                        AppUpdater.checkForUpdates(silent = false)
+                    }
                 },
                 onLogout = {
                     scope.launch { drawerState.close() }
@@ -323,6 +336,7 @@ private fun ControlCenterDrawerContent(
     destinations: List<CcDestination>,
     onSelect: (CcDestination) -> Unit,
     onOpenWebmail: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onLogout: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -429,6 +443,12 @@ private fun ControlCenterDrawerContent(
                         onClick = { onSelect(CcDestination.SETTINGS) }
                     )
                 }
+                DrawerNavItem(
+                    label = "Nach App-Update suchen",
+                    icon = Icons.Default.SystemUpdate,
+                    selected = false,
+                    onClick = onCheckUpdate
+                )
             }
 
             HorizontalDivider(color = BomColors.Border)
